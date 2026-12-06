@@ -2115,6 +2115,30 @@ pub fn heap_first_lane() -> bool {
     }
 }
 
+/// Programs whose heap indices an RDNA 2 host marks non-uniform by default
+/// ([`heap_nonuniform_for`]): compute `3e28ebd6128bd351` (projected decals). Its heap index
+/// is chosen per lane (`v_cndmask`: the index or 0), so the first-lane read of
+/// [`heap_first_lane`] hands every lane the first lane's slot, and on RX 6000 cards the
+/// device is lost on deaths, car hits and kills. After wizard369op's wizardslop 0.2.0
+/// (GPL-3.0-or-later); confirmed on an RX 6800 with the program running.
+const RDNA2_NONUNIFORM: &[u64] = &[0x3e28_ebd6_128b_d351];
+
+/// Whether the heap indices of the program with `hash` are marked non-uniform (each lane its
+/// own descriptor, no first-lane read). `LARP_HEAP_NONUNIFORM=0` marks none, a comma-separated
+/// list of 16-hex program hashes marks those; unset: [`RDNA2_NONUNIFORM`] on an RDNA 2 host
+/// ([`set_host_rdna2`]), none elsewhere.
+pub fn heap_nonuniform_for(hash: u64) -> bool {
+    static ASKED: std::sync::OnceLock<Option<Vec<u64>>> = std::sync::OnceLock::new();
+    let asked = ASKED.get_or_init(|| {
+        let value = std::env::var("LARP_HEAP_NONUNIFORM").ok()?;
+        Some(value.split(',').filter_map(|h| u64::from_str_radix(h.trim(), 16).ok()).filter(|&h| h != 0).collect())
+    });
+    match asked {
+        Some(list) => list.contains(&hash),
+        None => HOST_RDNA2.load(std::sync::atomic::Ordering::Relaxed) && RDNA2_NONUNIFORM.contains(&hash),
+    }
+}
+
 /// Whether the program is being lowered with console lanes in pairs ([`with_lane_pairs`]),
 /// where a wave operation in a lane branch is not expected.
 pub(super) fn in_lane_pairs() -> bool {

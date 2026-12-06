@@ -1,8 +1,9 @@
-> **Fork note — AMD RX 6000 (RDNA 2) death/damage crash: WORKAROUND, not a fix.**
-> This branch is iceboerg's `v2026.12.05-amd-rdna2-test3` with **no code changes**. It only
-> adds [WORKAROUND-RDNA2-DEATH-CRASH.md](WORKAROUND-RDNA2-DEATH-CRASH.md) (what we found, and
-> how to skip the crashing shader by adding `LARP_LEAVE_OUT=3e28ebd6128bd351` in
-> `Larp\bin\launch.ps1`).
+> **Fork note: AMD RX 6000 (RDNA 2) death/damage crash, fix + workaround.**
+> This branch is iceboerg's `v2026.12.05-amd-rdna2-test3` plus one small translator change:
+> on RDNA 2 the heap indices of shader `3e28ebd6128bd351` are marked non-uniform (after
+> wizardslop 0.2.0), so it runs without crashing. Source only, no binaries. On iceboerg's own
+> builds, use the workaround instead (`LARP_LEAVE_OUT=3e28ebd6128bd351` in `Larp\bin\launch.ps1`).
+> Details: [WORKAROUND-RDNA2-DEATH-CRASH.md](WORKAROUND-RDNA2-DEATH-CRASH.md).
 
 # larp (Community Enhanced Fork)
 

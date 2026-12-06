@@ -650,6 +650,11 @@ impl Shader {
         nonuniform: bool,
         props: (u32, u32),
     ) -> V {
+        // Programs whose heap indices are chosen per lane (`super::lower::heap_nonuniform_for`,
+        // on RDNA 2 by default): non-uniform, so the first-lane read below leaves them alone.
+        let nonuniform = nonuniform
+            || (!matches!(index, V::Const(_))
+                && super::lower::heap_nonuniform_for(super::by_hash::current_hash()));
         // On AMD RDNA 2 under Windows (`super::lower::heap_first_lane`): an index without the
         // non-uniform mark is read as one value for the wave first, ahead of the clamps below,
         // so the driver makes the handle from a scalar (not in compute programs lowered in lane

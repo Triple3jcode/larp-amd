@@ -1,8 +1,15 @@
-# AMD RX 6000 (RDNA 2) crash on death / damage — WORKAROUND, not a fix
+# AMD RX 6000 (RDNA 2) crash on death / damage: fix and workaround
 
-> **This branch contains a workaround, not a fix.** The code here is iceboerg's
-> `v2026.12.05-amd-rdna2-test3` **unchanged**. This branch only adds this note
-> (and a line at the top of the README). The workaround switches one GPU shader off; the real bug is still there.
+> **Two options.**
+> 1. **Fix (in this branch's code):** the crashing shader keeps running. On RDNA 2 its heap
+>    indices are marked non-uniform. Confirmed on an RX 6800 (and the same fix in wizardslop
+>    0.2.0 was confirmed on an RX 6650 XT and an RX 6900 XT). You need a `larp.exe` built from
+>    this branch; there are no binaries here.
+> 2. **Workaround (any larp-amd build):** skip the shader with
+>    `LARP_LEAVE_OUT=3e28ebd6128bd351`. Works with iceboerg's own releases, but the shader's
+>    work is lost (nothing visible was noticed).
+>
+> The code here is iceboerg's `v2026.12.05-amd-rdna2-test3` plus one small change (see below).
 
 ## The problem
 
@@ -17,9 +24,48 @@ effects play, for example:
 
 It is timing-dependent: the same action sometimes passes and sometimes crashes.
 
-## The workaround
+## Cause
 
-Skip the compute shader **`3e28ebd6128bd351`** with larp's existing switch:
+The crashing program is the compute shader **`3e28ebd6128bd351`** (projected decals: blood,
+damage). It picks a texture slot **per lane**: the code chooses "this slot, or slot 0"
+separately for each lane (`v_cndmask`) before it samples.
+
+For a different RDNA 2 crash, larp-amd test3 reads every heap index that is not marked
+non-uniform **once for the whole wave** (`heap_first_lane`, `WaveReadLaneFirst`). For this
+shader that is wrong: the whole wave then uses the *first lane's* slot, which for the other
+lanes is a slot not meant for them. Its descriptor points at memory that is not mapped, and the
+GPU page-faults. That happens only when the shader has work to do, which is during damage and
+death effects.
+
+## Option 1: the fix (this branch)
+
+`crates/larp-shader/src/emit/lower.rs` (`heap_nonuniform_for`) and `shader.rs` (`heap_handle`):
+on an RDNA 2 host the heap indices of `3e28ebd6128bd351` are marked **non-uniform**, so each
+lane gets its own descriptor and the first-lane read leaves this program alone. Every other
+program and every other card is translated exactly as before.
+
+- On by default on RDNA 2 hosts (the same detection `heap_first_lane` uses).
+- `LARP_HEAP_NONUNIFORM=0` turns it off; `LARP_HEAP_NONUNIFORM=<hash>,<hash>` marks exactly
+  the listed programs instead (for testing other shaders).
+- The switch is part of the translation cache key. The first start after updating re-translates
+  the shaders, which takes a while.
+
+The idea comes from wizard369op's
+[wizardslop 0.2.0](https://github.com/wizard369op/wizardslop/releases/tag/larpslop-0.2.0)
+(GPL-3.0-or-later), which does the same for this program.
+
+**Tested on an RX 6800 (16 GB, Ryzen 9 5900X)** with the shader running and no `LARP_LEAVE_OUT`:
+player death, car hits on NPCs and shooting all play through without a crash (~18 fps, as
+before). That test used a local build with the same change behind a switch. This branch turns it
+on by default on RDNA 2 and has been build-checked and validated offline (`larp translate
+--validate`), not yet played with this exact build.
+
+Build: see the README / `docs/faq.md` ("building from source"), then replace `Larp\bin\larp.exe`.
+Do **not** also set `LARP_LEAVE_OUT=3e28ebd6128bd351`, or the shader is skipped anyway.
+
+## Option 2: the workaround (any build)
+
+Skip the shader with larp's existing switch:
 
 ```
 LARP_LEAVE_OUT=3e28ebd6128bd351
@@ -46,49 +92,18 @@ file therefore does nothing. (Thanks to a community tester for finding this.)
 
 This is an environment variable, **not** an `options.ini` setting. If you already use
 `LARP_LEAVE_OUT` for other hashes, add it with a comma: `cad3ecfdcdcf2a7d,3e28ebd6128bd351`.
-If you start `larp.exe` directly (not through `launch.ps1`), setting it in the same PowerShell
-window first is enough.
 
-### Results on an RX 6800 (16 GB, Ryzen 9 5900X)
+With the workaround on an RX 6800: player death, kills, blood and car crashes worked, and a
+15-minute session ran without a crash. Skipping the shader leaves its output buffer at old
+values, so nothing visibly breaks.
 
-- Before: every player death crashed instantly; car impacts and kills crashed often.
-- With the workaround: player death ("Wasted") plays through; killing and injuring NPCs, blood
-  and car crashes work; a 15-minute session in the world ran without a crash.
-- Performance unchanged (~17–19 fps average in that test, same as before).
-- Nothing obviously missing on screen.
+## How it was found
 
-## What is known about the shader
+- Radeon GPU Detective crash captures (RX 6800) named the faulting compute dispatch and the
+  `image_sample_lz` after a `v_cndmask` + `v_readfirstlane` index chain.
+- A community RX 6700 XT tester matched it to larp's hash `3e28ebd6128bd351` (`LARP_SHADER_SAVE`).
+- Dead ends, for the record: relay off, `LARP_RT_WHOLE`, re-sending descriptor heap pages,
+  and a texture-type guard on the slot. All still crashed.
+- wizard369op found that marking the indices non-uniform fixes it. We reproduced that on the RX 6800.
 
-Found with Radeon GPU Detective (two crash captures) and larp's `LARP_SHADER_SAVE`:
-
-- DXIL hash `b818455565b02003ac4b6d3a80763305`, larp hash `3e28ebd6128bd351`.
-- A small compute pass (1–30 thread groups per dispatch). It reads many constants and some
-  textures and writes per-item values into a buffer, most likely part of the damage/hit
-  effects. When it is skipped that buffer keeps its previous contents, which is why nothing
-  visibly breaks.
-- The fault: the shader reads a texture index from a constant buffer (one value for the
-  whole wave, clamped to the title's view slots), loads the descriptor from that view heap
-  slot and samples it. The descriptor in that slot points at memory that is not mapped, so
-  the GPU page-faults. A second capture showed buffer descriptors of the same dispatch faulting too.
-
-Ruled out on the RX 6800 (each tested separately, crash stayed):
-relay off, `LARP_RT_WHOLE`, reading heap indices for the first lane only, skipping 31 other
-candidate shaders, and re-sending descriptor heap pages before each submission.
-
-## Toward a real fix (not done here)
-
-The likely mechanism is that the slot it samples sometimes holds a different kind of view (for
-example a buffer view) or a stale one. On the console the hardware reads those bytes as a
-texture descriptor and gets harmless junk from memory the game owns. On the PC the slot holds a real
-D3D12 descriptor whose bytes, read as an image on RDNA 2, point to an unmapped address.
-RDNA 3/4 cards use a different descriptor layout and do not seem to crash.
-
-A proper fix would let the shader run but make it check whether the slot really holds a
-texture view (for example a per-slot bit the host keeps), and read a null texture otherwise.
-This has been suggested to the larp-amd maintainer; this branch does not attempt it.
-
-## Credits
-
-The larp hash was matched by a community RX 6700 XT tester; the crash captures and analysis
-were done on an RX 6800. All code is iceboerg's larp-amd (based on larp / VIctory); see
-`LICENSE`.
+All code is iceboerg's larp-amd (based on larp / VIctory), see `LICENSE`.
