@@ -3,8 +3,9 @@
 > **Two options.**
 > 1. **Fix (in this branch's code):** the crashing shader keeps running. On RDNA 2 its heap
 >    indices are marked non-uniform. Confirmed on an RX 6800 (and the same fix in wizardslop
->    0.2.0 was confirmed on an RX 6650 XT and an RX 6900 XT). You need a `larp.exe` built from
->    this branch; there are no binaries here.
+>    0.2.0 was confirmed on an RX 6650 XT and an RX 6900 XT). A complete ready-to-run package
+>    is on the [releases page](https://github.com/Triple3jcode/larp-amd/releases/tag/v2026.12.06-rdna2-fix),
+>    or build `larp.exe` from this branch yourself.
 > 2. **Workaround (any larp-amd build):** skip the shader with
 >    `LARP_LEAVE_OUT=3e28ebd6128bd351`. Works with iceboerg's own releases, but the shader's
 >    work is lost (nothing visible was noticed).
@@ -56,9 +57,8 @@ The idea comes from wizard369op's
 
 **Tested on an RX 6800 (16 GB, Ryzen 9 5900X)** with the shader running and no `LARP_LEAVE_OUT`:
 player death, car hits on NPCs and shooting all play through without a crash (~18 fps, as
-before). That test used a local build with the same change behind a switch. This branch turns it
-on by default on RDNA 2 and has been build-checked and validated offline (`larp translate
---validate`), not yet played with this exact build.
+before). That test used a local build with the same change behind a switch; the release build
+of this branch (fix on by default) was then played as well, again without a crash.
 
 Build: see the README / `docs/faq.md` ("building from source"), then replace `Larp\bin\larp.exe`.
 Do **not** also set `LARP_LEAVE_OUT=3e28ebd6128bd351`, or the shader is skipped anyway.
@@ -105,5 +105,15 @@ values, so nothing visibly breaks.
 - Dead ends, for the record: relay off, `LARP_RT_WHOLE`, re-sending descriptor heap pages,
   and a texture-type guard on the slot. All still crashed.
 - wizard369op found that marking the indices non-uniform fixes it. We reproduced that on the RX 6800.
+
+## Credits
+
+- **iceboerg**: larp-amd, the AMD port all of this is built on, including the RDNA 2 work in test3.
+- **larp / VIctory**: their original authors.
+- **Triple3jcode** (RX 6800): the crash analysis. Radeon GPU Detective captures that pinned the
+  crash to this compute shader and its fault chain, the `LARP_LEAVE_OUT` workaround confirmed
+  first, the `launch.ps1` pitfall documented, and the fix verified with the shader running.
+- A community **RX 6700 XT tester**: matched the shader's larp hash.
+- **wizard369op** (wizardslop 0.2.0): the non-uniform fix idea.
 
 All code is iceboerg's larp-amd (based on larp / VIctory), see `LICENSE`.
