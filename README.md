@@ -1,3 +1,9 @@
+> **Fork note — AMD RX 6000 (RDNA 2) death/damage crash: WORKAROUND, not a fix.**
+> This branch is iceboerg's `v2026.12.05-amd-rdna2-test3` with **no code changes**. It only
+> adds [WORKAROUND-RDNA2-DEATH-CRASH.md](WORKAROUND-RDNA2-DEATH-CRASH.md) (what we found, and
+> how to skip the crashing shader by adding `LARP_LEAVE_OUT=3e28ebd6128bd351` in
+> `Larp\bin\launch.ps1`).
+
 # larp (Community Enhanced Fork)
 
 A modified version of [VIctory](https://github.com/Marvisak/VIctory), a
